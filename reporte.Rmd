@@ -1,0 +1,1762 @@
+---
+title: ""
+author: ""
+date: ""
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: false
+    number_sections: true
+    fig_height: 4.5
+    fig_width: 7.5
+fontsize: 12pt
+geometry: "margin=2.5cm"
+params:
+  datos: NA
+  p1_sum: NA
+  p2_fit: NA
+  p2_metricas: NA
+  p3_modelo: NA
+  p4_datos_inf: NA
+  p5_mods: NA
+  p5_metricas: NA
+  p6_modelo: NA
+  p7_datos_inf: NA
+  p8_best: NA
+header-includes:
+  - \usepackage{setspace}
+  - \onehalfspacing
+  - \usepackage{graphicx}
+  - \usepackage{titling}
+  - |
+    \newcommand{\customtitlepage}{
+      \begin{titlepage}
+      \centering
+      \vspace*{0.5cm}
+      
+      % LOGO (Asegúrate que la imagen esté en la carpeta)
+      {\includegraphics[width=0.35\textwidth]{assets/Escudo_IESpng.png}\par}
+      
+      \vspace{1.5cm}
+      
+      % UNIVERSIDAD
+      {\scshape\Large \textbf{Universidad Católica del Maule}\par}
+      
+      \vspace{1cm}
+      
+      % TÍTULO DEL INFORME
+      {\huge\bfseries Informe del análisis del largo de peces \par}
+      
+      \vspace{1.5cm}
+      
+      % INFORMACIÓN DEL CURSO
+      {\Large Modelos Lineales - IES-323 \par}
+      \vspace{0.5cm}
+      {\Large Profesor: José Zúñiga \par}
+      
+      \vfill 
+      
+      % ALUMNO Y FECHA
+      {\Large\itshape Alumno: Osvaldo González \par}
+      \vspace{0.5cm}
+      {\Large Noviembre 2025 \par}
+      \end{titlepage}
+    }
+  - \AtBeginDocument{\customtitlepage}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+# Cargamos las mismas librerías que en tu Shiny para asegurar compatibilidad
+library(shiny)
+library(shinydashboard)
+library(tidyverse)
+library(GGally)
+library(car)
+library(lmtest)
+library(sandwich)
+library(performance)
+library(broom)
+library(gtsummary)
+library(ggplot2)
+library(MASS)
+library(dplyr)
+library(ggrepel)
+library(ggplot2)
+library(ggpubr)
+library(robustbase)
+library(knitr)
+library(kableExtra)
+library(gridExtra)
+
+```
+
+```{r, comment = NA, warning=NA}
+datos <- read.csv("peces.txt", sep = " ")
+```
+
+```{r, comment = NA, warning=NA}
+# Accedemos a los datos pasados desde Shiny mediante params$datos
+df <- params$datos
+
+
+```
+
+\newpage
+
+# Teoría
+
+## Supuestos del Modelo de Regresión Lineal Múltiple (RLM)
+
+Para garantizar la validez de las inferencias, el modelo debe cumplir
+ciertos supuestos básicos sobre los residuos ($e_i$).
+
+### A. Linealidad de la especificación (Test RESET)
+
+-   **Idea:** Se añaden potencias de los valores ajustados
+    ($\hat{y}^2, \hat{y}^3$) para verificar si aportan información.
+-   **Hipótesis:**
+    -   $H_0$: El modelo está bien especificado (lineal en los
+        parámetros).
+    -   $H_1$: Faltan términos no lineales o hay mala especificación.
+-   **Estadístico F:**
+    $$F = \frac{(RSS_R - RSS_{NR})/q}{RSS_{NR}/(n-p-q)}$$ Donde $RSS_R$
+    es la suma de cuadrados residual del modelo restringido y $RSS_{NR}$
+    del no restringido.
+    
+* *Cita: Ramsey, J. B. (1969). Tests for Specification Errors in Classical Linear Least Squares Regression Analysis. Journal of the Royal Statistical Society: Series B, 31(2), 350–371.*
+
+### B. Media cero de los residuos
+
+-   **Hipótesis:** $E(e) = 0$.
+-   **Nota:** Si el modelo incluye intercepto ($\beta_0$), entonces
+    $\sum e_i = 0$ por construcción matemática.
+* *Cita: Montgomery, D. C., Peck, E. A., & Vining, G. (2012). Introduction to Linear Regression Analysis (5th ed.). Wiley.*
+
+### C. Homogeneidad de varianza (Homocedasticidad)
+
+-   **Test:** Breusch–Pagan.
+-   **Hipótesis:**
+    -   $H_0$: $Var(e_i) = \sigma^2$ (constante).
+    -   $H_1$: $Var(e_i)$ depende de las variables explicativas $X$.
+-   **Estadístico:** $BP = n \cdot R^2_{aux} \sim \chi^2_k$, donde
+    $R^2_{aux}$ proviene de la regresión auxiliar $e_i^2 \sim X$.
+* *Cita: Breusch, T. S., & Pagan, A. R. (1979). A Simple Test for Heteroscedasticity... Econometrica, 47(5), 1287–1294.*
+
+### D. Normalidad de los residuos
+
+-   **Test:** Shapiro–Wilk.
+-   **Hipótesis:**
+    -   $H_0$: $e \sim Normal(0, \sigma^2)$.
+    -   $H_1$: Los errores no siguen una distribución normal.
+-   **Decisión:** Se rechaza $H_0$ si el p-valor es menor a $\alpha$.
+* *Cita: Shapiro, S. S., & Wilk, M. B. (1965). An analysis of variance test for normality. Biometrika, 52(3–4), 591–611.*
+
+### E. Independencia (Autocorrelación)
+
+-   **Test:** Durbin–Watson.
+-   **Hipótesis:** $H_0: \rho_1 = 0$ (No hay autocorrelación de primer
+    orden).
+-   **Estadístico:** $$DW \approx 2(1 - \hat{\rho}_1)$$ Valores cercanos
+    a 2 indican independencia. Valores cercanos a 0 o 4 sugieren
+    autocorrelación.
+* *Cita: Durbin, J., & Watson, G. S. (1950). Testing for serial correlation in least squares regression. Biometrika, 37(3/4), 409–428.*
+
+## Criterios de Selección de Modelos
+
+Se utilizan para comparar modelos y evitar el sobreajuste
+(*overfitting*).
+
+-   **AIC (Akaike Information Criterion):** Busca el equilibrio entre
+    ajuste y complejidad. $$AIC = n \ln(RSS/n) + 2p$$ *Regla:* Menor
+    valor es mejor.
+*Cita: Akaike, H. (1974). A new look at the statistical model identification. IEEE Trans. Automatic Control, 19(6), 716–723.*
+
+-   **BIC (Bayesian Information Criterion):** Penaliza más fuertemente
+    la complejidad (número de parámetros $p$) que el AIC.
+    $$BIC = n \ln(RSS/n) + p \ln(n)$$ *Regla:* Menor valor es mejor.
+*Cita: Schwarz, G. (1978). Estimating the dimension of a model. Annals of Statistics, 6(2), 461–464.*
+
+-   $C_p$ de Mallows: Evalúa el sesgo al omitir variables.
+    $$C_p = \frac{RSS_p}{\hat{\sigma}^2_{full}} - (n - 2p)$$ *Regla:* Se
+    busca $C_p \approx p$ (donde $p$ es el número de parámetros).
+    Valores menores son preferibles.
+*Cita: Mallows, C. L. (1973). Some comments on Cp. Technometrics, 15(4), 661–675.*
+
+-   **PRESS (Prediction Sum of Squares):** Evalúa la capacidad
+    predictiva fuera de muestra (Validación Cruzada *Leave-One-Out*).
+    $$PRESS = \sum_{i=1}^n \left( \frac{e_i}{1-h_{ii}} \right)^2$$
+    *Regla:* Menor valor indica mejor predicción.
+*Cita: Weisberg, S. (2005). Applied Linear Regression (3rd ed.). Wiley.*
+
+-   $R^2$ Ajustado: Coeficiente de determinación penalizado por el
+    número de predictores. $$R^2_{adj} = 1 - (1-R^2)\frac{n-1}{n-p}$$
+    *Regla:* Mayor valor es mejor.
+*Cita: Kutner, M. H., Nachtsheim, C. J., Neter, J., & Li, W. (2005). Applied Linear Statistical Models (5th ed.). McGraw-Hill.*
+
+Además de los supuestos generales, es crucial identificar observaciones
+que puedan estar distorsionando los resultados del modelo.
+
+## Observaciones Influyentes
+
+Una observación es influyente si su exclusión altera significativamente
+los coeficientes estimados o las predicciones del modelo. Se evalúa
+combinando el *leverage* ($h_{ii}$) y el residuo ($e_i$).
+
+### A. Distancia de Cook ($D_i$)
+
+Mide el cambio global en los valores ajustados al eliminar la
+observación $i$.
+$$D_i = \frac{e_i^2}{p \cdot \hat{\sigma}^2} \left( \frac{h_{ii}}{(1-h_{ii})^2} \right)$$
+* **Umbral recomendado:** Se considera influyente si
+$D_i > \frac{4}{n - p - 1}$.
+
+* *Cita: Cook, R. D. (1977). Detection of influential observation in linear regression. Technometrics, 19(1), 15–18.*
+
+### B. DFFITS
+
+Mide cuánto cambia la predicción de la propia observación $i$ cuando
+esta se excluye del ajuste.
+$$DFFITS_i = \frac{\hat{y}_i - \hat{y}_{i(-i)}}{\hat{\sigma}_{(-i)}\sqrt{h_{ii}}}$$
+* **Umbral práctico:** $|DFFITS_i| > 2\sqrt{p/n}$.
+* *Cita: Belsley, D. A., Kuh, E., & Welsch, R. E. (1980). Regression Diagnostics. Wiley.*
+
+### C. DFBETAS
+
+Mide el cambio en cada coeficiente individual ($\beta_j$) al eliminar la
+observación $i$.
+$$DFBETAS_{ij} = \frac{\hat{\beta}_j - \hat{\beta}_{j(-i)}}{SE_{(-i)}(\hat{\beta}_j)}$$
+* **Umbral práctico:** $|DFBETAS_{ij}| > \frac{2}{\sqrt{n}}$.
+* *Cita: Belsley et al. (1980), Wiley.*
+
+### D. COVRATIO
+
+Evalúa el impacto de una observación sobre la precisión de las
+estimaciones (volumen de la matriz de covarianzas).
+$$COVRATIO_i = \frac{\det(Cov(\hat{\beta})_{(-i)})}{\det(Cov(\hat{\beta}))}$$
+* **Regla de decisión:** Si $|COVRATIO_i - 1| > \frac{3p}{n}$, la
+observación afecta la precisión.
+* *Cita: Belsley et al. (1980), Wiley.*
+
+## Outliers Multivariados
+
+A veces un dato no es extremo en una variable por separado, pero sí lo
+es en la combinación de varias variables predictoras.
+
+### Distancia de Mahalanobis ($D^2$)
+
+Mide la distancia de un punto al centroide de la distribución
+multivariada, considerando la correlación entre variables.
+$$D^2(x) = (x - \mu)^T \Sigma^{-1} (x - \mu)$$ \* **Distribución:** Si
+los datos son normales multivariados, $D^2 \sim \chi^2_p$ (donde $p$ es
+el número de variables). \* **Criterio:** Se consideran outliers
+aquellos puntos que superan el valor crítico de la distribución
+Chi-cuadrado (por ejemplo, el cuantil 0.95).
+
+* *Cita: De Maesschalck, R., Jouan-Rimbaud, D., & Massart, D. L. (2000). The Mahalanobis distance. Chemometrics and Intelligent Laboratory Systems, 50(1), 1–18.*
+
+## Multicolinealidad
+
+Ocurre cuando las variables predictoras están altamente correlacionadas
+entre sí, dificultando la estimación precisa de los coeficientes
+individuales.
+
+-   **Factor de Inflación de Varianza (VIF):**
+    $$VIF_j = \frac{1}{1-R_j^2}$$ Donde $R_j^2$ es el $R^2$ de la
+    regresión de $X_j$ sobre el resto de las variables $X$.
+    -   *Regla práctica:* $VIF > 10$ indica problemas serios; $VIF > 5$
+        es digno de atención.
+*Cita: Montgomery, D. C., Peck, E. A., & Vining, G. (2012). Introduction to Linear Regression Analysis (5th ed.). Wiley.*
+
+-   **Matriz de Correlación:** Evalúa la asociación lineal par a par.
+*Cita: Friendly, M., & Meyer, D. (2016). Discrete Data Analysis with R. CRC Press.*
+
+\newpage
+
+
+**Contexto del problema**
+
+Se desea explicar el largo de ciertos peces como función de su edad y de la temperatura del agua en la que nacen y se desarrollan. Para esto, se realizó un experimento con 4 tanques de agua a temperaturas diferentes. Luego del nacimiento, se seleccionó un pez de cada tanque cada 14 días y se midió su largo.
+
+**Variables del estudio:** 
+
+* largo (cm): longitud del pez medida en centímetros.
+* edad (días): edad del pez en días (tiempo transcurrido desde el nacimiento).
+* temp (factor): identifica el tanque/temperatura del agua en el que crece cada pez. 
+
+Se trata como factor con 4 niveles (Tanque 1, 2, 3 y 4).
+
+Nota: la variable temp se modela como factor; por defecto, el Tanque 1 actúa como categoría de referencia en las regresiones.
+
+\newpage
+
+# Pregunta 1
+
+Obtenga gráficos para explorar la asociación entre el largo de los peces y sus potenciales predictores. Comente.
+
+## Promedio por tanque (IC95%)
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$datos)) {
+  # Recalculamos el resumen (misma lógica que p1_sum_temp reactive)
+  sum_temp <- params$datos %>%
+      group_by(temp) %>%
+      summarise(
+        n      = n(),
+        media  = mean(largo, na.rm = TRUE),
+        sd     = sd(largo,   na.rm = TRUE),
+        se     = if_else(n > 1, sd / sqrt(n), NA_real_),
+        tcrit  = qt(0.975, df = pmax(n - 1, 1)),
+        ic_low = media - tcrit * se,
+        ic_high= media + tcrit * se,
+        .groups = "drop"
+      )
+  
+  # Lógica de etiquetas visuales
+  rng   <- range(c(0, sum_temp$ic_high), na.rm = TRUE)
+  pad2  <- 0.06 * diff(rng)
+  sum_temp$y_mean_lbl <- sum_temp$ic_high + pad2
+  sum_temp$ic_label   <- paste0("[", round(sum_temp$ic_low, 1), ", ", round(sum_temp$ic_high, 1), "]")
+  
+  ggplot(sum_temp, aes(x = temp, y = media, fill = temp)) +
+      geom_col(width = 0.65, alpha = 0.9, show.legend = FALSE) +
+      geom_errorbar(aes(ymin = ic_low, ymax = ic_high), width = 0.15, linewidth = 0.7) +
+      geom_text(aes(y = y_mean_lbl, label = paste0("x\u0305 = ", round(media, 1))), size = 3.2) +
+      geom_text(aes(y = ic_high + (0.03 * diff(rng)), label = ic_label), size = 2.8) +
+      scale_fill_brewer(palette = "Set2") +
+      labs(x = "Temperatura", y = "Largo promedio (cm)") +
+      theme_minimal() +
+      ylim(0, max(sum_temp$y_mean_lbl, na.rm = TRUE) * 1.15)
+}
+```
+
+
+* Los tanques 1-3 muestran promedios muy similares 
+($\approx 32{,}2$-$34{,}1$ cm).
+
+* El tanque 4 es claramente menor ($\approx 24{,}8$ cm).
+
+* Las "antenas" (IC95\%) de los tanques 1--3 se superponen; la del tanque 4 queda más abajo, reforzando que allí los peces suelen ser más pequeños.
+
+
+## Distribución por tanque
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$datos)) {
+  datos <- params$datos
+  
+  # Estadísticos para anotar (Q1, Mediana, Q3)
+  stats <- datos %>%
+      group_by(temp) %>%
+      summarise(
+        q1      = quantile(largo, 0.25, na.rm = TRUE),
+        mediana = median(largo, na.rm = TRUE),
+        q3      = quantile(largo, 0.75, na.rm = TRUE),
+        .groups = "drop"
+      )
+    
+  ggplot(datos, aes(x = as.factor(temp), y = largo, fill = temp)) +
+      geom_boxplot(alpha = 0.85, width = 0.7, outlier.alpha = 0.5, show.legend = FALSE) +
+      scale_fill_brewer(palette = "Set2") +
+      # Etiquetas Q1 / Mediana / Q3
+      geom_text(data = stats, aes(x = temp, y = q1, label = paste0("Q1=", round(q1,1))),
+                vjust = 1.4, size = 3) +
+      geom_text(data = stats, aes(x = temp, y = mediana, label = paste0("Med=", round(mediana,1))),
+                vjust = -0.6, fontface = "bold", size = 3.2) +
+      geom_text(data = stats, aes(x = temp, y = q3, label = paste0("Q3=", round(q3,1))),
+                vjust = -0.6, size = 3) +
+      labs(x = "Temperatura", y = "Largo (cm)") +
+      theme_minimal()
+}
+```
+
+
+## Estadísticas descriptivas por tanque
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$datos)) {
+  # Requiere librería e1071 para kurtosis
+  tab <- params$datos %>%
+      group_by(temp) %>%
+      summarise(
+        n        = n(),
+        sd       = sd(largo, na.rm = TRUE),
+        IQR      = IQR(largo, na.rm = TRUE),
+        curtosis = e1071::kurtosis(largo, type = 2, na.rm = TRUE),
+        .groups  = "drop"
+      )
+  
+  kbl(tab, digits = 3, caption = "Estadísticos descriptivos por tanque") %>%
+    kable_styling(latex_options = c("striped", "hold_position"))
+}
+```
+
+**Medianas:** 
+* T1 $\approx 35{,}4$ cm; 
+* T2 $\approx 40{,}1$ cm; 
+* T3 $\approx 39{,}2$ cm; 
+* T4 $\approx 30{,}2$ cm. 
+
+* El tanque 4 vuelve a ser el menor.
+
+**Dispersión: **
+* T1--T3 tienen $\mathrm{IQR} \approx 20\text{--}21$ cm y $\mathrm{sd} \approx 14\text{--}14{,}5$ cm (más heterogéneos). 
+
+* T4 tiene $\mathrm{IQR} \approx 10{,}8$ cm y $\mathrm{sd} \approx 9{,}1$ cm (más homogéneo).
+
+**Curtosis:** 
+* Los Tanques 1--3 algo aplanados (negativa); el tanque 4 ligeramente más ``picudo'' ($\approx 0{,}371$), coherente con su menor variabilidad.
+
+*Conclusión: El Tanque 4 es más parejo pero más pequeño; T1–T3 muestran
+mayor diversidad y medianas más altas (especialmente T2–T3).*
+
+## Largo total (histograma + boxplot):
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$datos)) {
+  datos <- params$datos
+  
+  # Regla Freedman-Diaconis para bins
+  bins_fd <- tryCatch(max(5, nclass.FD(datos$largo)), error = function(e) 10)
+    
+  g1 <- ggplot(datos, aes(x = largo)) +
+      geom_histogram(bins = bins_fd, fill = "#6baed6", color = "white", alpha = 0.95) +
+      labs(x = NULL, y = "Frecuencia") +
+      theme_minimal()
+    
+  g2 <- ggplot(datos, aes(x = largo, y = 1)) +
+      geom_boxplot(width = 0.25, fill = "#9ecae1", outlier.color = "#08519c") +
+      labs(x = "Largo (cm)", y = NULL) +
+      theme_minimal() +
+      theme(axis.text.y = element_blank(),
+            panel.grid.major.y = element_blank(),
+            panel.grid.minor.y = element_blank())
+    
+  # Usamos ggarrange de ggpubr
+  ggarrange(g1, g2, ncol = 1, heights = c(3, 1), align = "v")
+}
+```
+
+*   La mayoría de los peces cae entre 20 y 50 cm, con mediana global
+    cercana a 33 cm.
+*   Existen pocos casos extremos; la caja amplia sugiere variabilidad en
+    el conjunto.
+
+*Conclusión: el lote total no es uniforme; la mitad central se ubica
+aproximadamente entre 30 y 40 cm.*
+
+## Matriz de correlaciones
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$datos)) {
+  # CORRECCIÓN: Usamos dplyr::select y dplyr::where explícitamente
+  num_df <- params$datos %>% dplyr::select(dplyr::where(is.numeric))
+  
+  # Verificamos que haya suficientes columnas numéricas
+  if(ncol(num_df) >= 2) {
+    
+    # 2) Matriz de correlaciones
+    C <- cor(num_df, use = "pairwise.complete.obs", method = "pearson")
+    
+    # Ordenamiento por clustering (try para evitar error si hay NAs que rompan hclust)
+    try({
+        d <- as.dist(1 - abs(C))
+        o <- hclust(d)$order
+        C <- C[o, o]
+    }, silent = TRUE)
+      
+    # 3) Formato largo para ggplot
+    df_long <- as.data.frame(as.table(C))
+    names(df_long) <- c("var1", "var2", "corr")
+      
+    # 4) Heatmap (Código idéntico al Shiny)
+    ggplot(df_long, aes(var1, var2, fill = corr)) +
+        geom_tile(color = "white", linewidth = 0.6) +
+        geom_text(aes(label = sprintf("%.2f", corr)), size = 3.5) +
+        scale_fill_gradient2(limits = c(-1, 1), midpoint = 0,
+                             low = "#fddbc7", mid = "white", high = "#67a9cf",
+                             name = "Pearson r") +
+        coord_fixed() +
+        labs(x = NULL, y = NULL) +
+        theme_minimal() +
+        theme(axis.text.x = element_text(angle = 45, hjust = 1))
+        
+  } else {
+    print("No hay suficientes variables numéricas para la matriz de correlación.")
+  }
+}
+```
+
+* La correlación Pearson $\approx$ 0,88 entre edad y largo es alta y positiva: a mayor edad, mayor largo de forma consistente.
+
+*Conclusión: La edad explica buena parte del tamaño; conviene incluirla
+al modelar o comparar tanques.*
+
+\newpage
+
+# Pregunta 2
+
+Verifique que las selecciones forward y backward entregan el mismo modelo en este problema (recuerde que esto no es siempre as´ı). Utilice significancia 5%.
+
+## Comparación de criterios
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p2_fit)) {
+  fits <- params$p2_fit
+  metrica_fn <- params$p2_metricas
+  
+  # 1. Recalculamos métricas
+  m_f <- metrica_fn(fits$fwd, fits$s2_full)
+  m_b <- metrica_fn(fits$bwd, fits$s2_full)
+  
+  # R2 directo del summary (no ajustado)
+  r2_f <- summary(fits$fwd)$r.squared
+  r2_b <- summary(fits$bwd)$r.squared
+  
+  # 2. Armamos el Data Frame con los nombres EXACTOS de tu imagen
+  df_comp <- data.frame(
+    Metodo = c("Forward", "Backward"),
+    AIC    = c(m_f["AIC"], m_b["AIC"]),
+    BIC    = c(m_f["BIC"], m_b["BIC"]),
+    R2     = c(r2_f, r2_b),
+    R2_adj = c(m_f["AdjR2"], m_b["AdjR2"]),
+    Cp     = c(m_f["Cp"], m_b["Cp"]),
+    PRESS  = c(m_f["PRESS"], m_b["PRESS"])
+  )
+  
+  # 3. Función visual para poner negrita al mejor valor (min o max)
+  bold_best <- function(val, vector, better="min") {
+    is_best <- if(better=="min") val == min(vector) else val == max(vector)
+    # Si es el mejor, negrita y negro; si no, gris oscuro
+    cell_spec(round(val, 3), bold = is_best, color = ifelse(is_best, "black", "#555555"))
+  }
+  
+  df_print <- df_comp
+  
+  # Aplicamos el formato columna por columna
+  df_print$AIC    <- sapply(df_comp$AIC,    bold_best, vector=df_comp$AIC,   better="min")
+  df_print$BIC    <- sapply(df_comp$BIC,    bold_best, vector=df_comp$BIC,   better="min")
+  df_print$R2     <- sapply(df_comp$R2,     bold_best, vector=df_comp$R2,    better="max")
+  df_print$R2_adj <- sapply(df_comp$R2_adj, bold_best, vector=df_comp$R2_adj, better="max")
+  df_print$Cp     <- sapply(df_comp$Cp,     bold_best, vector=df_comp$Cp,    better="min")
+  df_print$PRESS  <- sapply(df_comp$PRESS,  bold_best, vector=df_comp$PRESS, better="min")
+  
+  # 4. Imprimimos con Kable con los encabezados bonitos
+  kbl(df_print, escape = F, 
+      col.names = c("Método", "AIC", "BIC", "R²", "R² ajustado", "Cp de Mallows", "PRESS"),
+      caption = "Criterios de selección (AIC, BIC, R² ajustado, Cp, PRESS)") %>%
+    kable_styling(latex_options = c("striped", "hold_position"), full_width = F) %>%
+    row_spec(0, bold = T, color = "white", background = "#3c8dbc") # Color azul tipo Shiny
+}
+```
+
+-   Los procedimientos Forward y Backward llegan al mismo modelo final
+    (mismas métricas).
+-   **AIC** $\approx$ 279.76 y **BIC** $\approx$ 290.46 en ambos:
+    ninguno mejora al otro en el balance ajuste–complejidad.
+-   $R^2$ $\approx$ 0.851 y $R^2$ ajustado $\approx$ 0.836: el modelo
+    explica \~85% de la variación del largo; el valor ajustado confirma
+    un ajuste alto sin sobre-penalización por $p$.
+-   **Cp de Mallows** $\approx$ 5.0 con $p = 5$ (intercepto + edad + 3
+    dummies de tanque): $Cp \approx p \Rightarrow$ modelo bien calibrado
+    respecto al modelo completo.
+-   **PRESS** $\approx$ 1469.9 (LOOCV) es idéntico en ambos métodos,
+    señal de **igual desempeño predictivo** fuera de muestra.
+
+*Conclusión: Forward y Backward convergen al mismo modelo lineal
+parsimonioso y con buen poder explicativo (*$R^2 \approx 0.85$; $R^2$
+ajustado $\approx 0.84$). Se puede elegir cualquiera sin pérdida de
+rendimiento.*
+
+## Resumen de modelos
+
+```{r, comment = NA, warning=NA, results = 'asis'}
+if(!is.null(params$p2_fit)) {
+  
+  # --- Función auxiliar para formatear la tabla de coeficientes ---
+  imprimir_tabla_summary <- function(modelo, titulo, etiqueta) {
+    broom::tidy(modelo) %>%
+      mutate(
+        p.value = cell_spec(sprintf("%.4e", p.value), 
+                            color = ifelse(p.value < 0.05, "red", "black"), 
+                            bold = ifelse(p.value < 0.05, T, F)),
+        estimate  = round(estimate, 5),
+        std.error = round(std.error, 5),
+        statistic = round(statistic, 3)
+      ) %>%
+      kbl(escape = F, 
+          col.names = c("Término", "Estimación", "Std. Error", "t value", "Pr(>|t|)"),
+          caption = titulo,
+          booktabs = T,
+          label = etiqueta) %>%
+      # CORRECCIÓN CLAVE: Usamos "HOLD_position" para anclar la tabla
+      kable_styling(latex_options = c("striped", "HOLD_position"), font_size = 10)
+  }
+
+  # 1. Tabla Modelo FORWARD
+  t1 <- imprimir_tabla_summary(params$p2_fit$fwd, "Resumen modelo FORWARD", "fwd")
+  print(t1)
+  
+  # Espacio visual
+  cat("\n\\vspace{0.5cm}\n") 
+  
+  # 2. Tabla Modelo BACKWARD
+  t2 <- imprimir_tabla_summary(params$p2_fit$bwd, "Resumen modelo BACKWARD", "bwd")
+  print(t2)
+}
+```
+
+**Ecuación:**
+$largo = 10.354 + 0.262 \cdot edad + 1.064 \cdot I(T2) + 1.869 \cdot I(T3) - 7.363 \cdot I(T4) + \varepsilon$
+
+-   $\beta_0 = 10.354$ (intercepto): largo promedio estimado (en cm)
+    para un pez del **Tanque 1** cuando la edad es 0 días.
+-   $\beta_1 = 0.262$ (edad): por cada día adicional de edad, el largo
+    esperado aumenta en **\~0.26 cm** manteniendo fijo el tanque.
+-   $\beta_2 = 1.064$ (temp2): peces en **Tanque 2** son en promedio
+    \~+1.06 cm más largos que en Tanque 1, a misma edad (no
+    significativo, $p \approx 0.65$).
+-   $\beta_3 = 1.869$ (temp3): peces en **Tanque 3** son \~+1.87 cm más
+    largos que en Tanque 1, a misma edad (tampoco es significativo,
+    $p \approx 0.42$).
+-   $\beta_4 = -7.363$ (temp4): peces en **Tanque 4** son en promedio
+    **\~7.36 cm más pequeños** que los del Tanque 1 a la misma edad;
+    este efecto es **significativo** ($p \approx 0.003$).
+
+*Resumen: La edad es la variable clave; el Tanque 4 está por debajo del
+resto incluso a misma edad.*
+
+\newpage
+
+# Pregunta 3
+
+Ajuste el modelo seleccionado. Realice un análisis de los supuestos del modelo: especificación de la media, homocedasticidad, normalidad, presencia de outliers. En caso de existir outliers, identifíquelos en un gráfico del largo de lospeces versus su edad
+
+## Ajuste y Análisis de Supuestos
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p3_modelo)) {
+  mod <- params$p3_modelo
+  
+  # 1. Cálculos de tests
+  sw <- shapiro.test(rstandard(mod))
+  bp <- lmtest::bptest(mod)
+  rs <- lmtest::resettest(mod, power=2:3, type="fitted")
+  dw <- lmtest::dwtest(mod)
+  
+  # Lógica Media Cero
+  residuos <- residuals(mod)
+  tiene_intercepto <- any(names(coef(mod)) == "(Intercept)")
+  
+  if(tiene_intercepto) {
+    nom_media <- "Media = 0 (Por construcción)"
+    stat_media <- mean(residuos)
+    pval_media <- 1.0
+  } else {
+    tt <- t.test(residuos, mu = 0)
+    nom_media <- "Media = 0 (t-test)"
+    stat_media <- tt$statistic
+    pval_media <- tt$p.value
+  }
+  
+  # 2. Armamos la tabla
+  df_tests <- data.frame(
+    Supuesto = c("Normalidad", "Homocedasticidad", "Linealidad", "Independencia", "Media Cero"),
+    Test = c("Shapiro-Wilk", "Breusch-Pagan", "Ramsey RESET", "Durbin-Watson", nom_media),
+    Estadistico = c(sw$statistic, bp$statistic, rs$statistic, dw$statistic, stat_media),
+    P_Valor = c(sw$p.value, bp$p.value, rs$p.value, dw$p.value, pval_media)
+  )
+  
+  # 3. Formato condicional
+  df_tests$P_Valor <- cell_spec(sprintf("%.4g", df_tests$P_Valor), 
+                                color = ifelse(df_tests$P_Valor < 0.05, "red", "black"), 
+                                bold = ifelse(df_tests$P_Valor < 0.05, T, F))
+  
+  # 4. Imprimimos la tabla LIMPIA
+  kbl(df_tests, escape = F, digits = 4, 
+      row.names = FALSE,  
+      col.names = c("Supuesto", "Test", "Estadístico", "Valor p"),
+      caption = "Resumen de pruebas de hipótesis de los supuestos",
+      booktabs = TRUE) %>% 
+    kable_styling(latex_options = c("striped", "hold_position"))
+}
+```
+
+-   **Normalidad (Shapiro–Wilk):**
+    -   **Hipótesis:** $H_0:$ los residuos estandarizados provienen de
+        una distribución $Normal(0, \sigma^2)$; $H_1:$ los residuos
+        **no** provienen de una distribución normal.
+    -   El QQ-plot muestra los puntos bastante alineados con la
+        diagonal, con leves desvíos en las colas.
+    -   La prueba de Shapiro–Wilk entrega $W = 0.960$ y $p = 0.133$
+        ($> 0.05$).
+    -   *Conclusión: No se rechaza la normalidad de los residuos.*
+-   **Homocedasticidad (Breusch–Pagan):**
+    -   **Hipótesis:** $H_0:$ $Var(e_i) = \sigma^2$ (constante; no
+        depende de los regresores); $H_1:$ $Var(e_i)$ depende de X
+        (heterocedasticidad).
+    -   La prueba de Breusch–Pagan reporta $p = 0.564$ ($> 0.05$).
+    -   *Conclusión: No se rechaza la hipótesis de varianza constante.
+        Los datos son compatibles con la homocedasticidad.*
+-   **Independencia (Durbin–Watson):**
+    -   **Hipótesis:** $H_0:$ $\rho_1 = 0$ (sin autocorrelación de orden
+        1); $H_1:$ $\rho_1 \neq 0$.\
+    -   El estadístico $DW = 0.4327$ está lejos de 2, y el $p \approx 0$
+        ($< 0.05$).
+    -   *Conclusión: Se rechaza la independencia. Existe una fuerte
+        autocorrelación positiva en los errores.*
+-   **Especificación (Test RESET):**
+    -   **Hipótesis:** $H_0:$ el modelo está bien especificado (lineal
+        en parámetros); $H_1:$ faltan términos no lineales / mala
+        especificación.
+    -   El test arroja un $p = 0.0022$ ($< 0.05$).
+    -   *Conclusión: Se rechaza la hipótesis de que el modelo lineal
+        está bien especificado. Esto sugiere que falta un término no
+        lineal (como una curva o interacción) para explicar bien los
+        datos.*
+-   **Media cero de los residuos:**
+    -   **Hipótesis:** $H_0: E(e)=0$; $H_1: E(e) \neq 0$.
+    -   **Resultado:** Con **intercepto** en el modelo se cumple
+        $\sum e_i = 0$ por construcción matemática (la media es
+        numéricamente 0).
+    -   *Conclusión: La condición de media cero se satisface
+        automáticamente.*
+
+## Multicolinealidad (VIF)
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p3_modelo)) {
+  mod <- params$p3_modelo
+  vif_val <- car::vif(mod)
+  
+  # Lógica para detectar si es vector o matriz (por si hay factores)
+  if (is.matrix(vif_val)) {
+     df_vif <- as.data.frame(vif_val)
+     df_vif$Variable <- rownames(df_vif)
+     # Calculamos VIF ajustado si existen GVIF y Df
+     if (all(c("GVIF", "Df") %in% colnames(df_vif))) {
+       df_vif$VIF_adj <- df_vif$GVIF^(1/(2*df_vif$Df))
+       df_final <- df_vif %>% dplyr::select(Variable, Df, GVIF, VIF_adj) # Usamos select explícito
+     } else {
+       df_final <- df_vif
+     }
+  } else {
+     # Caso simple
+     df_final <- data.frame(Variable = names(vif_val), VIF = as.numeric(vif_val))
+  }
+  
+  kbl(df_final, digits = 3, caption = "Factor de Inflación de Varianza (VIF)") %>%
+    kable_styling(latex_options = c("striped", "hold_position"), full_width = F)
+}
+```
+
+-   Los valores de VIF están muy cercanos a **1.00**.
+-   *Conclusión: No existe multicolinealidad entre la edad y la
+    temperatura.*
+
+## Gráficos de diagnóstico de residuos
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p3_modelo)) {
+  mod <- params$p3_modelo
+  
+  # Datos para ggplot
+  stdres <- rstandard(mod)
+  fitted_val <- fitted(mod)
+  abs_sqrt_res <- sqrt(abs(stdres))
+  
+  # 1. QQ-Plot
+  g1 <- ggplot(data.frame(stdres=stdres), aes(sample = stdres)) +
+    stat_qq() + stat_qq_line() +
+    labs(title = "QQ-plot residuos estandarizados") +
+    theme_minimal()
+
+  # 2. Residuos vs Ajustados
+  g2 <- ggplot(data.frame(fitted=fitted_val, stdres=stdres), aes(x = fitted, y = stdres)) +
+    geom_point(alpha = 0.7) +
+    geom_hline(yintercept = 0, linetype = 2) +
+    geom_smooth(method = "loess", se = FALSE) +
+    labs(x = "Ajustados", y = "Residuos estandarizados", title = "Residuos vs Ajustados") +
+    theme_minimal()
+
+  # 3. Scale-Location
+  g3 <- ggplot(data.frame(fitted=fitted_val, absstd=abs_sqrt_res), aes(x = fitted, y = absstd)) +
+    geom_point(alpha = 0.7) +
+    geom_smooth(method = "loess", se = FALSE) +
+    labs(x = "Ajustados", y = "√|Residuos estandarizados|", title = "Scale–Location") +
+    theme_minimal()
+  
+  # Mostramos los 3 en una columna
+  grid.arrange(g1, g2, g3, ncol=1)
+}
+```
+
+-   En **Residuos vs Ajustados** no se observa un embudo claro; la banda
+    azul insinúa leves curvaturas, pero sin patrón sistemático fuerte de
+    varianza creciente/disminuyente.
+-   En **Scale–Location** ($\sqrt{|residuos|}$ vs ajustados) la línea
+    media es relativamente plana; no se aprecia una tendencia marcada
+    que indique cambio de dispersión.
+
+## Identificación de Outliers
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$datos)) {
+  # Replicamos la lógica de tu función 'identificar_outliers_bivariados' aquí adentro
+  # para no depender de que la función exista en el entorno global del Rmd.
+  
+  df_maha <- params$datos %>% dplyr::select(edad, largo) %>% na.omit()
+  # Guardamos índices originales si no hay NAs intermedios (asumimos integridad por simplicidad)
+  # O mejor, creamos una columna ID
+  df_maha$id <- as.numeric(rownames(df_maha))
+  
+  # Cálculo Mahalanobis Clásico
+  mu <- colMeans(df_maha[, c("edad", "largo")])
+  S  <- cov(df_maha[, c("edad", "largo")])
+  d2 <- mahalanobis(df_maha[, c("edad", "largo")], center = mu, cov = S)
+  
+  # Umbral Chi-cuadrado (df=2, 0.95)
+  thr  <- qchisq(0.95, df = 2)
+  df_maha$d2 <- d2
+  df_maha$flag <- d2 > thr
+  
+  # Gráfico EXACTO de Shiny
+  ggplot(params$datos, aes(x = edad, y = largo)) +
+      geom_point(alpha = 0.75, color = "grey40") +
+      # Puntos rojos sobre el umbral
+      geom_point(data = df_maha %>% dplyr::filter(flag),
+                 aes(x = edad, y = largo), color = "#d62728", size = 2.8) +
+      # Etiquetas rojas
+      ggrepel::geom_text_repel(
+        data = df_maha %>% dplyr::filter(flag),
+        aes(x = edad, y = largo, label = id), size = 3, color = "#d62728"
+      ) +
+      labs(
+        title = "Outliers bivariados por distancia de Mahalanobis",
+        subtitle = paste0("Umbral χ²(df=2, 0.95) = ", round(thr, 2)),
+        x = "Edad (días)", y = "Largo (cm)"
+      ) +
+      theme_minimal()
+}
+```
+
+-   Se analizan **edad** y **largo** en conjunto. El umbral de
+    referencia es $\chi^2_{(df=2, 0.95)} = 5.99$.
+-   La observación **#44** aparece sobre el umbral (marcada en rojo),
+    por lo que es un posible outlier bivariado.
+
+*Conclusión: Existe al menos un candidato a observación influyente en el
+plano edad–largo (ID 44) que convendría revisar.*
+
+\newpage
+
+# Pregunta 4
+
+Realice un análisis para determinar si existen observaciones influyentes. ¿Existen observaciones para las que se debiese analizar su exclusión en el ajuste del modelo? Discuta.
+
+## Observaciones influyentes
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p4_datos_inf)) {
+  dg <- params$p4_datos_inf
+  
+  # --- DFITS ---
+  dg_dfits <- dg %>% 
+    mutate(abs_dfits = abs(dfits)) %>% 
+    arrange(desc(abs_dfits)) %>% 
+    mutate(id_f = factor(id, levels = id))
+  
+  thr_dfits <- unique(dg$thr_dfits)[1]
+  
+  g_dfits <- ggplot(dg_dfits, aes(x = id_f, y = abs_dfits, color = flag_dfits)) +
+    geom_segment(aes(xend = id_f, y = 0, yend = abs_dfits), linewidth = 0.6, alpha = .85) +
+    geom_point(size = 2) +
+    geom_hline(yintercept = thr_dfits, linetype = 2) +
+    scale_color_manual(values = c("FALSE" = "grey65", "TRUE" = "#9467bd")) +
+    labs(title = "DFITS (Ranking)", y = "|DFITS|", x=NULL) +
+    theme_minimal() + 
+    theme(axis.text.x = element_blank(), legend.position = "none")
+
+  # --- COVRATIO ---
+  dg_covr <- dg %>% 
+    mutate(dist = abs(covratio - 1)) %>% 
+    arrange(desc(dist)) %>% 
+    mutate(id_f = factor(id, levels = id))
+  
+  thr_covr <- unique(dg$thr_covr)[1]
+  
+  g_covr <- ggplot(dg_covr, aes(x = id_f, y = dist, color = flag_covr)) +
+    geom_segment(aes(xend = id_f, y = 0, yend = dist), linewidth = 0.6, alpha = .85) +
+    geom_point(size = 2) +
+    geom_hline(yintercept = thr_covr, linetype = 2) +
+    scale_color_manual(values = c("FALSE" = "grey65", "TRUE" = "#1f77b4")) +
+    labs(title = "COVRATIO (Distancia a 1)", y = "|COVRATIO - 1|", x=NULL) +
+    theme_minimal() + 
+    theme(axis.text.x = element_blank(), legend.position = "none")
+
+  grid.arrange(g_dfits, g_covr, ncol=1)
+}
+```
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p4_datos_inf)) {
+  dg <- params$p4_datos_inf
+  
+  # --- DFBETAS ---
+  dg_dfb <- dg %>% 
+    arrange(desc(dfb_hits)) %>% 
+    mutate(id_f = factor(id, levels = id))
+  
+  g_dfb <- ggplot(dg_dfb, aes(x = id_f, y = dfb_hits, color = flag_dfb)) +
+    geom_segment(aes(xend = id_f, y = 0, yend = dfb_hits), linewidth = 0.6, alpha = .85) +
+    geom_point(size = 2) +
+    scale_color_manual(values = c("FALSE" = "grey65", "TRUE" = "#e15759")) +
+    labs(title = "DFBETAS (Nº Coeficientes afectados)", y = "Conteo > umbral", x=NULL) +
+    theme_minimal() + 
+    theme(axis.text.x = element_blank(), legend.position = "none")
+
+  # --- COOK ---
+  # 1. Creamos el dataframe ordenado y con el factor id_f
+  dg_cook <- dg %>% 
+    arrange(desc(cook)) %>% 
+    mutate(id_f = factor(id, levels = id))
+  
+  thr_cook <- unique(dg$thr_cook)[1]
+  
+  # 2. CORRECCIÓN IMPORTANTE: Filtramos labs_df DESDE dg_cook
+  # Así labs_df hereda la columna 'id_f' necesaria para el eje X
+  labs_df <- dg_cook %>% dplyr::filter(flag_cook)
+  
+  g_cook <- ggplot(dg_cook, aes(x = id_f, y = cook, color = flag_cook)) +
+    geom_segment(aes(xend = id_f, y = 0, yend = cook), linewidth = 0.6, alpha = .85) +
+    geom_point(size = 2.3) +
+    geom_hline(yintercept = thr_cook, linetype = 2) +
+    scale_color_manual(values = c("FALSE" = "grey65", "TRUE" = "#d62728")) +
+    labs(title = "Distancia de Cook (Ranking)", 
+         subtitle = paste0("Umbral 4/(n-p-1) = ", round(thr_cook, 4)),
+         x = "Observaciones (ordenadas)", y = "Cook's D") +
+    theme_minimal() + 
+    theme(axis.text.x = element_blank(), legend.position = "none")
+  
+  if(nrow(labs_df) > 0) {
+     g_cook <- g_cook + ggrepel::geom_text_repel(data=labs_df, aes(label=id), size=3)
+  }
+
+  grid.arrange(g_dfb, g_cook, ncol=1)
+}
+```
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p4_datos_inf) && !is.null(params$datos)) {
+  dg <- params$p4_datos_inf
+  
+  # Unimos los datos
+  datos_plot <- params$datos %>% mutate(id = row_number())
+  datos_plot <- left_join(datos_plot, dg %>% dplyr::select(id, flag_cook), by="id")
+  
+  ggplot(datos_plot, aes(x = edad, y = largo, color = temp)) +
+    geom_point(alpha = 0.6) +
+    geom_smooth(method = "lm", se = FALSE, linewidth = 0.8) +
+    # Círculos negros para influyentes
+    geom_point(data = datos_plot %>% dplyr::filter(flag_cook),
+               shape = 21, stroke = 1.2, fill = NA, size = 3, color = "black") +
+    ggrepel::geom_text_repel(
+      data = datos_plot %>% dplyr::filter(flag_cook),
+      aes(label = id), color = "black", size = 3.5, fontface = "bold"
+    ) +
+    scale_color_brewer(palette = "Set2") +
+    labs(title = "Ubicación de influyentes (Largo vs Edad)", 
+         subtitle = "Las observaciones marcadas superan el umbral de Cook",
+         x = "Edad (días)", y = "Largo (cm)", color = "Tanque") +
+    theme_minimal() + 
+    theme(legend.position = "bottom")
+}
+```
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p4_datos_inf)) {
+  influyentes <- params$p4_datos_inf %>% 
+    dplyr::filter(flag_cook == TRUE) %>% 
+    dplyr::select(ID = id, Cook = cook, DFITS = dfits, COVRATIO = covratio)
+  
+  if(nrow(influyentes) > 0) {
+    kbl(influyentes, digits = 4, booktabs = T, 
+        caption = "Detalle de observaciones influyentes (Cook)") %>%
+      kable_styling(latex_options = c("striped", "hold_position"))
+  }
+}
+```
+
+-   **Distancia de Cook (ranking y dispersión Largo–Edad):** se
+    identifican como más influyentes las obs. **12**, **23** y **44**
+    (superan el umbral $4/(n-p-1)$). Estas son las que, al quitarlas,
+    más cambian los valores ajustados del modelo. En el diagrama
+    Largo–Edad quedan marcadas y se aprecia que están en zonas que
+    pueden “tirar” la recta de ajuste.
+
+-   **DFITS (ranking por \|DFITS\|):** resalta principalmente **2**,
+    **14** y **23**. DFITS mide cuánto cambia el valor ajustado de cada
+    observación si esa misma observación se deja fuera; es una señal
+    útil, pero suele ser más “sensitiva” y puede marcar puntos que no
+    cambian el ajuste global tanto como Cook.
+
+-   **COVRATIO (distancia a 1):** ninguna observación supera el umbral
+    $|COVRATIO-1| > 3p/n$, lo que sugiere que la matriz de
+    varianzas–covarianzas de los parámetros no se desestabiliza
+    fuertemente por puntos individuales.
+
+-   **DFBETAS (n.º de coeficientes sobre el corte** $2/\sqrt{n}$):
+    algunas observaciones (p. ej., **1**, **2**, **17**, **43**) afectan
+    uno o varios coeficientes en particular; es útil cuando el interés
+    es saber qué parámetro cambia, pero no necesariamente indica el
+    mayor impacto en predicciones globales.
+
+**En resumen:** Si una observación es “influyente”, significa que
+*empuja* el resultado del modelo más de lo normal. En estos datos, las
+obs. **12**, **23** y **44** son las que más cambian el modelo completo
+al retirarlas.
+
+*Nota metodológica:* Para destacar en el diagrama final se usa **Cook**
+porque es un indicador *global* del impacto de cada observación (combina
+cambio en predicciones y en el leverage). (e.g., Kutner et al., Applied Linear Regression Models).
+
+*Conclusión:* dado el objetivo predictivo y la necesidad de un criterio
+global, **se prioriza Distancia de Cook**. Con ello, **12**, **23** y
+**44** son las candidatas a revisión.
+
+\newpage
+
+# Pregunta 5
+
+Alternativamente, se propone ajustar un modelo cuadrático a los datos. Para ello, defina un nuevo predictor, edad2 = edad^2, y ajuste el modelo:
+
+$largo ∼ edad + edad2 + temp$
+
+## Comparación de modelos
+
+```{r, comment = NA, warning=NA}
+
+if(!is.null(params$p5_mods)) {
+  ms <- params$p5_mods
+  metrica_fn <- params$p5_metricas
+  
+  # 1. Calculamos métricas para ambos modelos
+  m_lin  <- metrica_fn(ms$bwd,  ms$s2_full_lin)
+  m_quad <- metrica_fn(ms$quad, ms$s2_full_quad)
+  
+  # R2 directo (el helper trae AdjR2, sacamos el R2 normal del summary para completar)
+  r2_lin  <- summary(ms$bwd)$r.squared
+  r2_quad <- summary(ms$quad)$r.squared
+  
+  # 2. Armamos el Data Frame
+  df_comp <- data.frame(
+    Modelo = c("Lineal (Backward)", "Cuadrático"),
+    AIC    = c(m_lin["AIC"], m_quad["AIC"]),
+    BIC    = c(m_lin["BIC"], m_quad["BIC"]),
+    R2     = c(r2_lin, r2_quad),
+    R2_adj = c(m_lin["AdjR2"], m_quad["AdjR2"]),
+    Cp     = c(m_lin["Cp"], m_quad["Cp"]),
+    PRESS  = c(m_lin["PRESS"], m_quad["PRESS"])
+  )
+  
+  # 3. Función visual (Negrita al mejor)
+  bold_best <- function(val, vector, better="min") {
+    is_best <- if(better=="min") val == min(vector) else val == max(vector)
+    cell_spec(round(val, 3), bold = is_best, color = ifelse(is_best, "black", "#555555"))
+  }
+  
+  df_print <- df_comp
+  
+  # Aplicamos formato
+  df_print$AIC    <- sapply(df_comp$AIC,    bold_best, vector=df_comp$AIC,   better="min")
+  df_print$BIC    <- sapply(df_comp$BIC,    bold_best, vector=df_comp$BIC,   better="min")
+  df_print$R2     <- sapply(df_comp$R2,     bold_best, vector=df_comp$R2,    better="max")
+  df_print$R2_adj <- sapply(df_comp$R2_adj, bold_best, vector=df_comp$R2_adj, better="max")
+  df_print$Cp     <- sapply(df_comp$Cp,     bold_best, vector=df_comp$Cp,    better="min")
+  df_print$PRESS  <- sapply(df_comp$PRESS,  bold_best, vector=df_comp$PRESS, better="min")
+  
+  kbl(df_print, escape = F, 
+      col.names = c("Modelo", "AIC", "BIC", "R²", "R² ajustado", "Cp", "PRESS"),
+      caption = "Comparación de Modelos: Lineal vs Cuadrático",
+      booktabs = T) %>%
+    kable_styling(latex_options = c("striped", "hold_position")) %>%
+    row_spec(0, bold = T, color = "white", background = "#3c8dbc")
+}
+```
+
+-   **El modelo cuadrático (edad + edad² + temp) domina al lineal.**
+    Presenta AIC menor (**222.3** vs 279.8) y BIC menor (**234.8** vs
+    290.5), por lo que logra mejor equilibrio entre ajuste y
+    complejidad.
+-   **Capacidad explicativa:** $R^2 = 0.961$ y $R^2$ ajustado $= 0.956$
+    en el cuadrático, frente a 0.851 y 0.836 en el lineal. Es decir, el
+    cuadrático explica **\~96%** de la variabilidad del largo, mientras
+    el lineal explica **\~85%**.
+-   **Error de predicción (LOOCV – PRESS):** el cuadrático obtiene
+    **404.9** vs **1469.9** del lineal; sustancialmente mejor desempeño
+    fuera de muestra.
+-   **Consistencia del tamaño del modelo (Cp de Mallows):**
+    $Cp \approx p$ en ambos, lo que sugiere que, dentro de cada familia,
+    no faltan ni sobran términos relevantes.
+-   En términos sustantivos, el cuadrático captura la **curvatura** de
+    la relación entre edad y largo; el lineal solo permite un
+    crecimiento constante.
+
+## Resumen de modelos
+
+
+```{r, comment = NA, warning=NA, results='asis'}
+## 5.2 Resumen de Modelos Ajustados
+
+```{r p5_summaries, results='asis'}
+if(!is.null(params$p5_mods)) {
+  
+  # Helper local
+  imprimir_tabla_p5 <- function(modelo, titulo, etiqueta) {
+    df_tidy <- broom::tidy(modelo)
+    
+    if("term" %in% names(df_tidy)) {
+      df_tidy$term <- gsub("I\\(edad\\^2\\)", "edad$^2$", df_tidy$term)
+    }
+    
+    # 3. Formato y tabla
+    df_tidy %>%
+      mutate(
+        p.value = cell_spec(sprintf("%.4e", p.value), 
+                            color = ifelse(p.value < 0.05, "red", "black"), 
+                            bold = ifelse(p.value < 0.05, T, F)),
+        estimate  = round(estimate, 5),
+        std.error = round(std.error, 5),
+        statistic = round(statistic, 3)
+      ) %>%
+      kbl(escape = F, 
+          col.names = c("Término", "Estimación", "Std. Error", "t value", "Pr(>|t|)"),
+          caption = titulo,
+          booktabs = T,
+          label = etiqueta) %>% 
+      # CORRECCIÓN CLAVE: Usamos "HOLD_position" (con mayúsculas) para anclar la tabla
+      kable_styling(latex_options = c("striped", "HOLD_position"), font_size = 10)
+  }
+
+  # 1. Tabla Lineal
+  t1 <- imprimir_tabla_p5(params$p5_mods$bwd, "Modelo Lineal", "p5lin")
+  print(t1)
+  
+  cat("\n\\vspace{0.5cm}\n")
+  
+  # 2. Tabla Cuadrático
+  t2 <- imprimir_tabla_p5(params$p5_mods$quad, "Modelo Cuadrático", "p5quad")
+  print(t2)
+}
+
+```
+
+
+**Ecuación:**
+$largo = -2.542 + 0.690 \cdot edad - 0.002564 \cdot edad^2 + 1.064 \cdot I(T2) + 1.869 \cdot I(T3) - 7.363 \cdot I(T4) + \varepsilon$
+
+
+-   $\beta_0 = -2.542$ (intercepto): valor de anclaje del ajuste (no
+    tiene lectura biológica directa).
+-   $\beta_1 = 0.690 \cdot edad$: gobierna el **crecimiento inicial
+    rápido**.
+-   $\beta_2 = -0.002564 \cdot edad^2$ (curvatura): hace que el efecto
+    de la edad sea **cóncavo (desaceleración)**. Los peces crecen, pero
+    cada día adicional aporta un aumento menor que el anterior.
+-   **Edad de vértice** (pico del crecimiento marginal): $\approx 135$
+    días. A partir de ahí, el incremento disminuye notoriamente.
+-   **Tanque 4 (**$\beta_4 = -7.363$): peces en el Tanque 4 son en
+    promedio **\~7.36 cm más cortos** que en el Tanque 1 a misma edad;
+    **efecto significativo**.
+
+*Resumen: el efecto de la edad no es lineal; el modelo cuadrático capta
+mejor la dinámica de crecimiento y permite decisiones más finas.
+Priorizar mejoras en Tanque 4.*
+
+\newpage
+
+# Pregunta 6
+
+Realice un análisis de los supuestos del modelo: especificación de la media, homocedasticidad, normalidad, presencia de outliers. En caso de existir outliers, identifíquelos en un gráfico del largo de los peces versus su edad.
+
+## Ajuste y Análisis de Supuestos
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p6_modelo)) {
+  mod <- params$p6_modelo
+  
+  # 1. Cálculos de tests
+  sw <- shapiro.test(rstandard(mod))
+  bp <- lmtest::bptest(mod)
+  rs <- lmtest::resettest(mod, power=2:3, type="fitted")
+  dw <- lmtest::dwtest(mod)
+  
+  # Media Cero (Lógica idéntica a P3)
+  residuos <- residuals(mod)
+  tiene_intercepto <- any(names(coef(mod)) == "(Intercept)")
+  
+  if(tiene_intercepto) {
+    nom_media <- "Media = 0 (Por construcción)"
+    stat_media <- mean(residuos)
+    pval_media <- 1.0
+  } else {
+    tt <- t.test(residuos, mu = 0)
+    nom_media <- "Media = 0 (t-test)"
+    stat_media <- tt$statistic
+    pval_media <- tt$p.value
+  }
+  
+  # 2. Armamos el dataframe
+  df_tests <- data.frame(
+    Supuesto = c("Normalidad", "Homocedasticidad", "Linealidad", "Independencia", "Media Cero"),
+    Test = c("Shapiro-Wilk", "Breusch-Pagan", "Ramsey RESET", "Durbin-Watson", nom_media),
+    Estadistico = c(sw$statistic, bp$statistic, rs$statistic, dw$statistic, stat_media),
+    P_Valor = c(sw$p.value, bp$p.value, rs$p.value, dw$p.value, pval_media)
+  )
+  
+  # 3. Formato condicional
+  df_tests$P_Valor <- cell_spec(sprintf("%.4g", df_tests$P_Valor), 
+                                color = ifelse(df_tests$P_Valor < 0.05, "red", "black"), 
+                                bold = ifelse(df_tests$P_Valor < 0.05, T, F))
+  
+  kbl(df_tests, escape = F, digits = 4, 
+      row.names = FALSE, 
+      col.names = c("Supuesto", "Test", "Estadístico", "Valor p"),
+      caption = "Pruebas de hipótesis (Modelo Cuadrático)",
+      booktabs = T) %>%
+    kable_styling(latex_options = c("striped", "hold_position"))
+}
+
+```
+
+**Normalidad de los residuos:**
+
+-   **Hipótesis:**
+    -   $H_0$: los residuos estandarizados provienen de una distribución
+        $Normal(0, \sigma^2)$.
+    -   $H_1$: los residuos **no** provienen de una distribución normal.
+-   **Resultado:** El QQ-plot muestra puntos bien alineados. La prueba
+    de **Shapiro–Wilk** entrega $p \approx 0.61$ ($> 0.05$).
+-   *Conclusión: No hay evidencia estadística para rechazar la
+    normalidad. La suposición es razonable.*
+
+**Homogeneidad de varianza (Homocedasticidad):**
+
+-   **Hipótesis:**
+    -   $H_0$: $Var(e_i) = \sigma^2$ (constante; no depende de los
+        regresores).
+    -   $H_1$: $Var(e_i)$ depende de X (heterocedasticidad).
+-   La prueba de **Breusch–Pagan** reporta $p \approx 0.0016$
+    ($< 0.05$).
+-   *Conclusión: Se rechaza* $H_0$. Existe evidencia de
+    **heterocedasticidad** (la varianza de los errores no es constante).
+
+**Especificación del modelo (RESET):**
+
+-   **Hipótesis:**
+    -   $H_0$: el modelo está bien especificado (lineal en parámetros).
+    -   $H_1$: faltan términos no lineales / mala especificación.
+-   **Resultado:** RESET = 11.012, $p\text{-value} = 0.000186$.
+-   *Conclusión:* $p \ll 0.05 \Rightarrow$ se rechaza $H_0$. Aunque el
+    cuadrático mejora al lineal, el rechazo sugiere que aún podría
+    faltar estructura (ej. interacciones).
+
+**Independencia de errores (Durbin–Watson):**
+
+-   **Hipótesis:**
+    -   $H_0$: $\rho_1 = 0$ (sin autocorrelación de orden 1).
+    -   $H_1$: $\rho_1 \neq 0$.
+-   **Resultado:** DW = 0.733, $p\text{-value} = 1.63 \times 10^{-8}$.
+-   *Conclusión: Se rechaza* $H_0$. Existe una fuerte autocorrelación
+    positiva (DW muy bajo).
+
+**Media cero de los residuos:**
+
+-   **Hipótesis:** $H_0: E(e) = 0$; $H_1: E(e) \neq 0$.
+-   **Resultado:** Con intercepto en el modelo, $\sum e_i = 0$ por
+    construcción. Media($e$) $\approx$ **-0.0000**.
+-   *Conclusión: La media se cumple numéricamente* $\approx 0$.
+
+## Multicolinealidad (VIF)
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p6_modelo)) {
+  mod <- params$p6_modelo
+  vif_obj <- car::vif(mod)
+  
+  # Lógica para GVIF (Factores/Polinomios)
+  if (is.matrix(vif_obj)) {
+    # Caso complejo (GVIF)
+    df_vif <- as.data.frame(vif_obj)
+    df_vif$Variable <- rownames(df_vif)
+    
+    # Calculamos VIF ajustado
+    # Formula: GVIF^(1/(2*Df))
+    df_vif$VIF_adj <- df_vif$GVIF^(1/(2*df_vif$Df))
+    
+    # Seleccionamos y renombramos (CORRECCIÓN CON DPLYR)
+    df_final <- df_vif %>% 
+      dplyr::select(Variable, Df, GVIF, VIF_adj) %>%
+      dplyr::rename(`VIF Ajustado` = VIF_adj)
+      
+  } else {
+    # Caso simple
+    df_final <- data.frame(Variable = names(vif_obj), VIF = as.numeric(vif_obj))
+  }
+  
+  # Limpieza de nombres raros para LaTeX (ej. I(edad^2))
+  if("Variable" %in% names(df_final)) {
+    df_final$Variable <- gsub("I\\(edad\\^2\\)", "edad$^2$", df_final$Variable)
+  }
+  
+  kbl(df_final, digits = 3, booktabs = T,
+      caption = "Factor de Inflación de Varianza (VIF/GVIF)") %>%
+    kable_styling(latex_options = c("striped", "hold_position"), full_width = F)
+}
+
+```
+
+
+-   En el modelo cuadrático se incluyen **edad** y $edad^2$, que están
+    naturalmente correlacionadas.
+-   Se observa **GVIF** $\approx$ 19.6 para cada una; pero el **VIF
+    ajustado** $\approx$ 4.43 está bajo el umbral de 5.
+-   *Conclusión: hay colinealidad esperable entre edad y edad², pero es
+    controlable.*
+
+## Gráficos de diagnostico de residuos
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p6_modelo)) {
+  mod <- params$p6_modelo
+  
+  stdres <- rstandard(mod)
+  fitted_val <- fitted(mod)
+  abs_sqrt_res <- sqrt(abs(stdres))
+  
+  # 1. QQ-Plot
+  g1 <- ggplot(data.frame(stdres=stdres), aes(sample = stdres)) +
+    stat_qq() + stat_qq_line() +
+    labs(title = "QQ-plot (Cuadrático)") +
+    theme_minimal()
+
+  # 2. Residuos vs Ajustados
+  g2 <- ggplot(data.frame(fitted=fitted_val, stdres=stdres), aes(x = fitted, y = stdres)) +
+    geom_point(alpha = 0.7) +
+    geom_hline(yintercept = 0, linetype = 2) +
+    geom_smooth(method = "loess", se = FALSE) +
+    labs(title = "Residuos vs Ajustados (Cuadrático)", x="Ajustados", y="Residuos Std") +
+    theme_minimal()
+
+  # 3. Scale-Location
+  g3 <- ggplot(data.frame(fitted=fitted_val, absstd=abs_sqrt_res), aes(x = fitted, y = absstd)) +
+    geom_point(alpha = 0.7) +
+    geom_smooth(method = "loess", se = FALSE) +
+    labs(title = "Scale–Location (Cuadrático)", x="Ajustados", y="√|Residuos Std|") +
+    theme_minimal()
+  
+  grid.arrange(g1, g2, g3, ncol=1)
+}
+
+```
+
+-   En **Residuos vs Ajustados** la banda LOESS sugiere ondulaciones y
+    cambios de dispersión según el nivel de los ajustados.
+-   En **Scale–Location** ($\sqrt{|residuos|}$ vs ajustados) se aprecia
+    variación en la amplitud, indicando varianza no constante.
+
+## Identificación de Outliers
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$datos)) {
+  
+  # Recálculo local de Mahalanobis (igual que en P3)
+  df_maha <- params$datos %>% dplyr::select(edad, largo) %>% na.omit()
+  df_maha$id <- as.numeric(rownames(df_maha))
+  
+  mu <- colMeans(df_maha[, c("edad", "largo")])
+  S  <- cov(df_maha[, c("edad", "largo")])
+  d2 <- mahalanobis(df_maha[, c("edad", "largo")], center = mu, cov = S)
+  thr  <- qchisq(0.95, df = 2)
+  
+  df_maha$flag <- d2 > thr
+  
+  # Gráfico EXACTO Shiny
+  ggplot(params$datos, aes(x = edad, y = largo)) +
+      geom_point(alpha = 0.75, color = "grey40") +
+      geom_point(data = df_maha %>% dplyr::filter(flag),
+                 aes(x = edad, y = largo), color = "#d62728", size = 2.8) +
+      ggrepel::geom_text_repel(
+        data = df_maha %>% dplyr::filter(flag),
+        aes(x = edad, y = largo, label = id), size = 3, color = "#d62728"
+      ) +
+      labs(
+        title = "Outliers bivariados por distancia de Mahalanobis",
+        subtitle = paste0("Umbral χ²(df=2, 0.95) = ", round(thr, 2)),
+        x = "Edad (días)", y = "Largo (cm)"
+      ) +
+      theme_minimal()
+}
+
+```
+
+-   Se analizan **edad** y **largo** en conjunto con umbral
+    $\chi^2_{(df=2, 0.95)} = 5.99$.
+
+-   La observación **#44** aparece por sobre el umbral.
+
+-   *Conclusión: es un posible outlier bivariado/influyente que conviene
+    revisar.*
+
+\newpage
+
+# Pregunta 7
+
+Realice un análisis para determinar si existen observaciones influyentes. ¿Existen observaciones para las que se debiese analizar su exclusión en el ajuste del modelo? Discuta. 
+
+## Observaciones influyentes
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p7_datos_inf)) {
+  dg <- params$p7_datos_inf
+  
+  # --- DFITS ---
+  dg_dfits <- dg %>% 
+    mutate(abs_dfits = abs(dfits)) %>% 
+    arrange(desc(abs_dfits)) %>% 
+    mutate(id_f = factor(id, levels = id))
+  
+  thr_dfits <- unique(dg$thr_dfits)[1]
+  
+  g_dfits <- ggplot(dg_dfits, aes(x = id_f, y = abs_dfits, color = flag_dfits)) +
+    geom_segment(aes(xend = id_f, y = 0, yend = abs_dfits), linewidth = 0.6, alpha = .85) +
+    geom_point(size = 2) +
+    geom_hline(yintercept = thr_dfits, linetype = 2) +
+    scale_color_manual(values = c("FALSE" = "grey65", "TRUE" = "#9467bd")) +
+    labs(title = "DFITS (Ranking)", y = "|DFITS|", x=NULL) +
+    theme_minimal() + 
+    theme(axis.text.x = element_blank(), legend.position = "none")
+
+  # --- COVRATIO ---
+  dg_covr <- dg %>% 
+    mutate(dist = abs(covratio - 1)) %>% 
+    arrange(desc(dist)) %>% 
+    mutate(id_f = factor(id, levels = id))
+  
+  thr_covr <- unique(dg$thr_covr)[1]
+  
+  g_covr <- ggplot(dg_covr, aes(x = id_f, y = dist, color = flag_covr)) +
+    geom_segment(aes(xend = id_f, y = 0, yend = dist), linewidth = 0.6, alpha = .85) +
+    geom_point(size = 2) +
+    geom_hline(yintercept = thr_covr, linetype = 2) +
+    scale_color_manual(values = c("FALSE" = "grey65", "TRUE" = "#1f77b4")) +
+    labs(title = "COVRATIO (Distancia a 1)", y = "|COVRATIO - 1|", x=NULL) +
+    theme_minimal() + 
+    theme(axis.text.x = element_blank(), legend.position = "none")
+
+  grid.arrange(g_dfits, g_covr, ncol=1)
+}
+
+```
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p7_datos_inf)) {
+  dg <- params$p7_datos_inf
+  
+  # --- DFBETAS ---
+  dg_dfb <- dg %>% 
+    arrange(desc(dfb_hits)) %>% 
+    mutate(id_f = factor(id, levels = id))
+  
+  g_dfb <- ggplot(dg_dfb, aes(x = id_f, y = dfb_hits, color = flag_dfb)) +
+    geom_segment(aes(xend = id_f, y = 0, yend = dfb_hits), linewidth = 0.6, alpha = .85) +
+    geom_point(size = 2) +
+    scale_color_manual(values = c("FALSE" = "grey65", "TRUE" = "#e15759")) +
+    labs(title = "DFBETAS (Nº Coeficientes afectados)", y = "Conteo > umbral", x=NULL) +
+    theme_minimal() + 
+    theme(axis.text.x = element_blank(), legend.position = "none")
+
+  # --- COOK ---
+  dg_cook <- dg %>% 
+    arrange(desc(cook)) %>% 
+    mutate(id_f = factor(id, levels = id))
+  
+  thr_cook <- unique(dg$thr_cook)[1]
+  labs_df <- dg_cook %>% dplyr::filter(flag_cook) # Filtramos desde el objeto factorizado
+  
+  g_cook <- ggplot(dg_cook, aes(x = id_f, y = cook, color = flag_cook)) +
+    geom_segment(aes(xend = id_f, y = 0, yend = cook), linewidth = 0.6, alpha = .85) +
+    geom_point(size = 2.3) +
+    geom_hline(yintercept = thr_cook, linetype = 2) +
+    scale_color_manual(values = c("FALSE" = "grey65", "TRUE" = "#d62728")) +
+    labs(title = "Distancia de Cook (Ranking)", 
+         subtitle = paste0("Umbral 4/(n-p-1) = ", round(thr_cook, 4)),
+         x = "Observaciones (ordenadas)", y = "Cook's D") +
+    theme_minimal() + 
+    theme(axis.text.x = element_blank(), legend.position = "none")
+  
+  if(nrow(labs_df) > 0) {
+     g_cook <- g_cook + ggrepel::geom_text_repel(data=labs_df, aes(label=id), size=3)
+  }
+
+  grid.arrange(g_dfb, g_cook, ncol=1)
+}
+
+```
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p7_datos_inf) && !is.null(params$datos)) {
+  dg <- params$p7_datos_inf
+  
+  # Unimos datos
+  datos_plot <- params$datos %>% mutate(id = row_number())
+  datos_plot <- left_join(datos_plot, dg %>% dplyr::select(id, flag_cook), by="id")
+  
+  ggplot(datos_plot, aes(x = edad, y = largo, color = temp)) +
+    geom_point(alpha = 0.6) +
+    # Usamos poly(x, 2) para replicar la curva cuadrática
+    geom_smooth(method = "lm", formula = y ~ poly(x, 2), se = FALSE, linewidth = 0.8) +
+    geom_point(data = datos_plot %>% dplyr::filter(flag_cook),
+               shape = 21, stroke = 1.2, fill = NA, size = 3, color = "black") +
+    ggrepel::geom_text_repel(
+      data = datos_plot %>% dplyr::filter(flag_cook),
+      aes(label = id), color = "black", size = 3.5, fontface = "bold"
+    ) +
+    scale_color_brewer(palette = "Set2") +
+    labs(title = "Ubicación de influyentes (Modelo Cuadrático)", 
+         subtitle = "Las observaciones marcadas superan el umbral de Cook",
+         x = "Edad", y = "Largo") +
+    theme_minimal() + 
+    theme(legend.position = "bottom")
+}
+
+```
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p7_datos_inf)) {
+  influyentes <- params$p7_datos_inf %>% 
+    dplyr::filter(flag_cook == TRUE) %>% 
+    dplyr::select(ID = id, Cook = cook, DFITS = dfits, COVRATIO = covratio)
+  
+  if(nrow(influyentes) > 0) {
+    kbl(influyentes, digits = 4, booktabs = T, 
+        caption = "Detalle de influyentes (Modelo Cuadrático)") %>%
+      kable_styling(latex_options = c("striped", "hold_position"))
+  } else {
+    cat("No hay observaciones sobre el umbral de Cook.")
+  }
+}
+```
+
+-   **DFITS (ranking por \|DFITS\|):** se marca el umbral $2\sqrt{p/n}$.
+    Se observa una observación muy por encima del corte: **#34**. DFITS
+    indica cuánto cambia el *valor ajustado* de esa misma fila si se
+    deja fuera; por tanto, #34 es un candidato claro a revisión.
+
+-   **COVRATIO (distancia a 1):** se contrasta $|COVRATIO - 1|$ con el
+    corte $3p/n$. Aparecen pocas por encima del umbral (entre ellas,
+    **#34** y alguna secundaria como **#2**). Esto sugiere que al
+    eliminar esas filas cambia de forma apreciable la *precisión* global
+    de los coeficientes.
+
+-   **DFBETAS (n.º de coeficientes \>** $2/\sqrt{n}$): para cada
+    observación se cuenta cuántos coeficientes superan el corte. La
+    **#34** afecta a varios (hasta 4), y en menor medida aparecen **#23,
+    #2, #17 y #43** con 1–2 parámetros por encima. Esto indica que esas
+    filas pueden mover puntualmente algunos efectos del modelo (edad,
+    edad² o niveles de tanque).
+
+-   **Distancia de Cook:** se usa el umbral $4/(n-p-1)$. La observación
+    **#34** queda *claramente* por encima del corte; el resto está por
+    debajo. Cook resume el impacto conjunto (residuo + leverage) sobre
+    *todas* las predicciones, por eso es el estándar para priorizar qué
+    revisar primero.
+
+-   **Dispersión Largo–Edad (con líneas cuadráticas):** las curvas
+    confirman el patrón biológico esperado (crecimiento rápido y luego
+    desaceleración). Los puntos marcados como influyentes aparecen en
+    zonas periféricas respecto de la tendencia de su tanque (poca
+    vecindad de datos o valores atípicos), lo que explica su peso.
+
+-   **Conclusión:** la observación **#34** es *claramente influyente* en
+    el modelo cuadrático (supera Cook y también destaca en
+    DFITS/DFBETAS/COVRATIO). Como casos secundarios aparecen **#2, #23,
+    #17 y #43**. No se eliminan automáticamente: primero se verifica
+    consistencia del registro (edad, tanque, unidades, medición) y se
+    realiza un *análisis de sensibilidad* (re–ajustar con/sin ellas).
+
+\newpage
+
+# Pregunta 8
+
+Obtenga un gráfico del largo de los peces versus su edad que:
+
+ * identifique con colores o símbolos la temperatura del tanque a la que corresponde cada observación,
+ * muestre las curvas ajustadas, distinguiendo la temperatura con los mismos
+ colores o símbolos con que identificó las observaciones,
+ * identifique la(s) observación(es) cuya exclusión debiese ser analizada.
+Extraiga de la figura dos conclusiones globales sobre el ajuste del modelo y la relación entre las variables.
+
+## Coeficientes del modelo final
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p8_best)) {
+  tbl <- params$p8_best$crit_table
+  
+  # Preparamos los datos
+  df_print <- tbl %>% 
+    dplyr::select(nombre, AIC, BIC) %>%
+    dplyr::rename(Modelo = nombre)
+  
+  # FUNCIÓN CORREGIDA: Definimos y llamamos con el MISMO nombre
+  mar_mejor <- function(x) {
+    min_val <- min(x)
+    # Usamos sintaxis Markdown para negrita (**texto**)
+    ifelse(x == min_val, paste0("**", round(x, 3), "**"), round(x, 3))
+  }
+  
+  # Ahora sí funcionará
+  df_print$AIC <- mar_mejor(df_print$AIC)
+  df_print$BIC <- mar_mejor(df_print$BIC)
+  
+  # Tabla Markdown nativa (sin kableExtra complejo)
+  knitr::kable(df_print, align = "c",
+               caption = "Criterios de selección: Lineal vs. Cuadrático")
+}
+```
+
+## Visualización del Ajuste
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p8_best)) {
+  fit <- params$p8_best$best_fit
+  df_coef <- broom::tidy(fit, conf.int = TRUE)
+  
+  # Limpieza de nombres para que se vea bien en Markdown
+  if("term" %in% names(df_coef)) {
+    df_coef$term <- gsub("I\\(edad\\^2\\)", "edad^2", df_coef$term)
+  }
+  
+  # Formato manual de texto
+  df_coef_print <- df_coef %>%
+    mutate(
+      # Negrita si p < 0.05 usando Markdown
+      p.value = ifelse(p.value < 0.05, 
+                       paste0("**", sprintf("%.4e", p.value), "**"), 
+                       sprintf("%.4e", p.value)),
+      # Redondeo simple
+      estimate  = round(estimate, 4),
+      std.error = round(std.error, 4),
+      statistic = round(statistic, 3),
+      conf.low  = round(conf.low, 4),
+      conf.high = round(conf.high, 4)
+    ) %>%
+    dplyr::select(Término = term, Estimación = estimate, `Error Std.` = std.error, 
+                  `Valor t` = statistic, `Pr(>|t|)` = p.value, 
+                  `IC 2.5%` = conf.low, `IC 97.5%` = conf.high)
+
+  knitr::kable(df_coef_print, align = "c",
+               caption = "Coeficientes estimados (IC 95%)")
+}
+```
+
+## Métricas de desempeño y supuestos
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p8_best) && !is.null(params$datos)) {
+  fit <- params$p8_best$best_fit
+  datos_orig <- params$datos
+  
+  # Grid de predicción
+  ed_seq <- seq(min(datos_orig$edad, na.rm=T), max(datos_orig$edad, na.rm=T), length.out = 200)
+  grid <- expand.grid(edad = ed_seq, temp = levels(factor(datos_orig$temp)))
+  grid$pred <- predict(fit, newdata = grid)
+  
+  # Outliers
+  n   <- nrow(datos_orig)
+  p   <- length(coef(fit))
+  thr <- 4 / (n - p - 1)
+  cd  <- cooks.distance(fit)
+  
+  datos_plot <- datos_orig %>%
+    mutate(id = row_number(), cook = as.numeric(cd), flag = cook > thr)
+  
+  # Gráfico
+  ggplot() +
+    geom_point(data = datos_plot, aes(x = edad, y = largo, color = factor(temp)), alpha = 0.6) +
+    geom_line(data = grid, aes(x = edad, y = pred, color = factor(temp)), linewidth = 1.05) +
+    ggrepel::geom_text_repel(
+      data = datos_plot %>% dplyr::filter(flag),
+      aes(x = edad, y = largo, label = id),
+      size = 3, fontface = "bold", color = "black"
+    ) +
+    labs(x = "Edad (días)", y = "Largo (cm)", color = "Tanque") +
+    theme_minimal() +
+    theme(legend.position = "bottom")
+}
+```
+
+```{r, comment = NA, warning=NA}
+if(!is.null(params$p8_best)) {
+  fit <- params$p8_best$best_fit
+  datos_orig <- params$datos
+  
+  res   <- residuals(fit)
+  rmse  <- sqrt(mean(res^2, na.rm = TRUE))
+  r2a   <- summary(fit)$adj.r.squared
+  bp    <- lmtest::bptest(fit)
+  shap  <- shapiro.test(rstandard(fit))
+  
+  n     <- nrow(datos_orig)
+  p     <- length(coef(fit))
+  thr   <- 4 / (n - p - 1)
+  maxC  <- max(cooks.distance(fit), na.rm = TRUE)
+  
+  df_metrics <- data.frame(
+    Metrica = c("RMSE (Error Estándar)", "R2 Ajustado", "Breusch-Pagan (p-valor)", 
+                "Shapiro-Wilk (p-valor)", "Máx. Distancia Cook", "Umbral Cook"),
+    Valor   = c(rmse, r2a, bp$p.value, shap$p.value, maxC, thr)
+  )
+  
+  # Redondeo simple
+  df_metrics$Valor <- round(df_metrics$Valor, 5)
+  
+  knitr::kable(df_metrics, caption = "Resumen de métricas y supuestos", align = "l")
+}
+```
+
+*   Se **distingue la temperatura** de cada observación por color
+    (1=rojo, 2=verde, 3=azul, 4=lila) y las **curvas ajustadas** del
+    modelo cuadrático usan los mismos colores, tal como pide el
+    enunciado.
+
+*   Las **observaciones influyentes** quedan **etiquetadas** con su ID
+    cuando su Distancia de Cook supera el umbral teórico `4/(n-p-1)`. En
+    esta base aparece, al menos, la #34 (y según vista, ocasionalmente
+    la #44).
+
+*   La relación **largo–edad** es **curva cóncava**: el largo aumenta
+    rápido al inicio y luego el crecimiento marginal se desacelera
+    (término `edad` positivo y `edad^2` negativo).
+
+-   Las curvas por temperatura (tanque) son similares para **1–3**; en
+    cambio, el **tanque 4** (lila) queda **consistentemente por
+    debajo**, mostrando peces más cortos a igual edad.
+
+-   $R^2$ ajustado $\approx$ 0.956** y RMSE $\approx$ 2.58 cm: el ajuste es alto y
+    los errores típicos de predicción son bajos.
+
+-   **Normalidad** de residuos compatible (Shapiro–Wilk
+    $p \approx 0.61$).
+
+-   **Heterocedasticidad** presente (Breusch–Pagan $p \approx 0.0016$):
+    conviene reportar *errores estándar robustos* (p.ej., HC3) o modelar
+    varianza.
+
+-   La observación **#34** supera el umbral de Cook (máx. Cook
+    $\approx 0.326$ \> umbral $\approx 0.108$). Se sugiere analizar su
+    impacto (ajuste con y sin #34) y confirmar el dato.
+
+-   El **tanque 4** merece evaluación operativa (condiciones térmicas,
+    densidad, alimentación): su efecto es negativo y significativo en el
+    modelo.
